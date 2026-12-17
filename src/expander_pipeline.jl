@@ -60,9 +60,15 @@ function expand(doc::Documenter.Document)
             Selectors.dispatch(Expanders.ExpanderPipeline, node, page, doc)
             expand_recursively(node, page, doc)
         end
+        # Register arbitrary `[content](@id name)` anchors. This runs after the per-node
+        # expansion above (so header `@id` links have already been consumed by TrackHeaders)
+        # and, crucially, before the CrossReferences pipeline stage, so that `@ref`s to these
+        # anchors — including forward references to later pages — can be resolved.
+        collect_named_anchors!(page, doc)
         pagecheck(doc, page)
         clear_modules!(page.globals.meta)
     end
+    populate_subslugs!(doc)
     return
 end
 
@@ -136,15 +142,15 @@ module Expanders
     abstract type ExpanderPipeline <: Selectors.AbstractSelector end
 
     """
-    The subset of [node expanders](@ref ExpanderPipeline) which also apply in nested contexts.
+    The subset of [node expanders](@ref `ExpanderPipeline`) which also apply in nested contexts.
 
-    See also [`expand_recursively`](@ref Documenter.expand_recursively).
+    See also [`expand_recursively`](@ref `Documenter.expand_recursively`).
     """
     abstract type NestedExpanderPipeline <: ExpanderPipeline end
 
     """
     Tracks all `Markdown.Header` nodes found in the parsed markdown files and stores an
-    [`Anchor`](@ref Documenter.Anchor) object for each one.
+    [`Anchor`](@ref `Documenter.Anchor`) object for each one.
     """
     abstract type TrackHeaders <: ExpanderPipeline end
 
@@ -191,7 +197,7 @@ module Expanders
     abstract type AutoDocsBlocks <: ExpanderPipeline end
 
     """
-    Parses each code block where the language is `@eval` and evaluates it's content. Replaces
+    Parses each code block where the language is `@eval` and evaluates its content. Replaces
     the block with the value resulting from the evaluation. This can be useful for inserting
     generated content into a document such as plots.
 
@@ -208,6 +214,17 @@ module Expanders
     """
     abstract type EvalBlocks <: NestedExpanderPipeline end
 
+    """
+    Parses each code block where the language is `@raw`.
+
+    ````markdown
+    ```@raw html
+    <svg style="display: block; margin: 0 auto;" width="5em" height="5em">
+        <circle cx="2.5em" cy="2.5em" r="2em" stroke="black" stroke-width=".1em" fill="red" />
+    </svg>
+    ```
+    ````
+    """
     abstract type RawBlocks <: NestedExpanderPipeline end
 
     """
@@ -226,7 +243,7 @@ module Expanders
     """
     Parses each code block where the language is `@contents` and replaces it with a nested list
     of all `Header` nodes in the generated document. The pages and depth of the list can be set
-    using `Pages = [...]` and `Depth = N` where `N` is and integer.
+    using `Pages = [...]` and `Depth = N` where `N` is an integer.
 
     ````markdown
     ```@contents
@@ -256,11 +273,25 @@ module Expanders
     """
     Similar to the [`ExampleBlocks`](@ref) expander, but inserts a Julia REPL prompt before each
     toplevel expression in the final document.
+
+    ````markdown
+    ```@repl
+    a = 1
+    b = 2
+    a + b
+    ```
+    ````
     """
     abstract type REPLBlocks <: NestedExpanderPipeline end
 
     """
     Similar to the [`ExampleBlocks`](@ref) expander, but hides all output in the final document.
+
+    ````markdown
+    ```@setup
+    using MyExamplePackage
+    ```
+    ````
     """
     abstract type SetupBlocks <: NestedExpanderPipeline end
 end
@@ -281,7 +312,7 @@ Selectors.matcher(::Type{Expanders.TrackHeaders}, node, page, doc) = isa(node.el
 Selectors.matcher(::Type{Expanders.MetaBlocks}, node, page, doc) = iscode(node, "@meta")
 Selectors.matcher(::Type{Expanders.DocsBlocks}, node, page, doc) = iscode(node, r"^@docs")
 Selectors.matcher(::Type{Expanders.AutoDocsBlocks}, node, page, doc) = iscode(node, r"^@autodocs")
-Selectors.matcher(::Type{Expanders.EvalBlocks}, node, page, doc) = iscode(node, "@eval")
+Selectors.matcher(::Type{Expanders.EvalBlocks}, node, page, doc) = iscode(node, r"^@eval")
 Selectors.matcher(::Type{Expanders.IndexBlocks}, node, page, doc) = iscode(node, "@index")
 Selectors.matcher(::Type{Expanders.ContentsBlocks}, node, page, doc) = iscode(node, "@contents")
 Selectors.matcher(::Type{Expanders.ExampleBlocks}, node, page, doc) = iscode(node, r"^@example")
@@ -306,7 +337,7 @@ function Selectors.runner(::Type{Expanders.TrackHeaders}, node, page, doc)
         link_node = first(node.children)
         MarkdownAST.unlink!(link_node)
         append!(node.children, link_node.children)
-        text = match(NAMEDHEADER_REGEX, link_node.element.destination)[1]
+        text = match(NAMED_ANCHOR_REGEX, link_node.element.destination)[1]
     else
         # TODO: remove this hack (replace with mdflatten?)
         ast = MarkdownAST.@ast MarkdownAST.Document() do
@@ -317,7 +348,7 @@ function Selectors.runner(::Type{Expanders.TrackHeaders}, node, page, doc)
     end
     slug = Documenter.slugify(text)
     # Add the header to the document's header map.
-    anchor = Documenter.anchor_add!(doc.internal.headers, header, slug, page.build)
+    anchor = Documenter.anchor_add!(doc.internal.anchors, header, slug, page.build)
     # Create an AnchoredHeader node and push the
     ah = MarkdownAST.Node(Documenter.AnchoredHeader(anchor))
     anchor.node = ah
@@ -332,9 +363,10 @@ end
 function Selectors.runner(::Type{Expanders.MetaBlocks}, node, page, doc)
     @assert node.element isa MarkdownAST.CodeBlock
     x = node.element
+    lines = Documenter.find_block_in_file(x.code, page.source)
+    source = Documenter.locrepr(doc, page, lines)
 
     meta = page.globals.meta
-    lines = Documenter.find_block_in_file(x.code, page.source)
     @debug "Evaluating @meta block:\n$(x.code)"
     for (ex, str) in Documenter.parseblock(x.code, doc, page; lines)
         # If not `isassign`, this might be a comment, or any code that the user
@@ -342,7 +374,6 @@ function Selectors.runner(::Type{Expanders.MetaBlocks}, node, page, doc)
         # we will silently skip for now.
         if Documenter.isassign(ex)
             if !(ex.args[1] in (:CurrentModule, :DocTestSetup, :DocTestTeardown, :DocTestFilters, :EditURL, :Description, :Draft, :CollapsedDocStrings, :ShareDefaultModule))
-                source = Documenter.locrepr(doc, page, lines)
                 @warn(
                     "In $source: `@meta` block has an unsupported " *
                         "keyword argument: $(ex.args[1])",
@@ -354,7 +385,7 @@ function Selectors.runner(::Type{Expanders.MetaBlocks}, node, page, doc)
                 @docerror(
                     doc, :meta_block,
                     """
-                    failed to evaluate `$(strip(str))` in `@meta` block in $(Documenter.locrepr(doc, page, lines))
+                    failed to evaluate `$(strip(str))` in `@meta` block in $(source)
                     ```$(x.info)
                     $(x.code)
                     ```
@@ -369,20 +400,6 @@ end
 
 # @docs / @autodocs utils
 # -----------------------
-
-function parse_docs_args(tag, info)
-    matched = match(Regex("^@$tag\\s*(;.*)?\$"), info)
-    matched === nothing && error("invalid '@$tag' syntax: $(info)")
-    kwargs = matched.captures[1]
-    is_canonical = true
-    if kwargs !== nothing
-        matched = match(r"\bcanonical\s*=\s*(true|false)\b", kwargs)
-        if matched !== nothing
-            is_canonical = matched[1] == "true"
-        end
-    end
-    return is_canonical
-end
 
 function slugify_pagekey(page_ref)
     page_ref = slugify(page_ref)
@@ -414,10 +431,22 @@ end
 function Selectors.runner(::Type{Expanders.DocsBlocks}, node, page, doc)
     @assert node.element isa MarkdownAST.CodeBlock
     x = node.element
-    is_canonical = parse_docs_args("docs", x.info)
+    lines = Documenter.find_block_in_file(x.code, page.source)
+    source = Documenter.locrepr(doc, page, lines)
+
+    success, name, d = parse_codeblock_args(
+        "@docs", x, doc, source;
+        allow_name = false,
+        allowed_kwargs = [:canonical],
+        bool_kwargs = [:canonical],
+    )
+    success || return
+
+    is_canonical = get(d, :canonical, true)
+
     docsnodes = Node[]
     curmod = get(page.globals.meta, :CurrentModule, Main)
-    lines = Documenter.find_block_in_file(x.code, page.source)
+
     @debug "Evaluating @docs block:\n$(x.code)"
     for (ex, str) in Documenter.parseblock(x.code, doc, page; lines)
         adstr = """
@@ -432,7 +461,7 @@ function Selectors.runner(::Type{Expanders.DocsBlocks}, node, page, doc)
             @docerror(
                 doc, :docs_block,
                 """
-                unable to get the binding for '$(strip(str))' in `@docs` block in $(Documenter.locrepr(doc, page, lines)) from expression '$(repr(ex))' in module $(curmod)
+                unable to get the binding for '$(strip(str))' in `@docs` block in $(source) from expression '$(repr(ex))' in module $(curmod)
                 ```$(x.info)
                 $(x.code)
                 ```
@@ -447,7 +476,7 @@ function Selectors.runner(::Type{Expanders.DocsBlocks}, node, page, doc)
             @docerror(
                 doc, :docs_block,
                 """
-                undefined binding '$(binding)' in `@docs` block in $(Documenter.locrepr(doc, page, lines))
+                undefined binding '$(binding)' in `@docs` block in $(source)
                 ```$(x.info)
                 $(x.code)
                 ```
@@ -462,7 +491,7 @@ function Selectors.runner(::Type{Expanders.DocsBlocks}, node, page, doc)
             @docerror(
                 doc, :docs_block,
                 """
-                failed to evaluate `$(strip(str))` in `@docs` block in $(Documenter.locrepr(doc, page, lines))
+                failed to evaluate `$(strip(str))` in `@docs` block in $(source)
                 ```$(x.info)
                 $(x.code)
                 ```
@@ -478,7 +507,7 @@ function Selectors.runner(::Type{Expanders.DocsBlocks}, node, page, doc)
             @docerror(
                 doc, :docs_block,
                 """
-                duplicate docs found for '$(strip(str))' in `@docs` block in $(Documenter.locrepr(doc, page, lines))
+                duplicate docs found for '$(strip(str))' in `@docs` block in $(source)
                 ```$(x.info)
                 $(x.code)
                 ``` $(DocSystem.public_unexported_msg(apistatus))
@@ -501,7 +530,7 @@ function Selectors.runner(::Type{Expanders.DocsBlocks}, node, page, doc)
             @docerror(
                 doc, :docs_block,
                 """
-                no docs found for '$(strip(str))' in `@docs` block in $(Documenter.locrepr(doc, page, lines))
+                no docs found for '$(strip(str))' in `@docs` block in $(source)
                 ```$(x.info)
                 $(x.code)
                 ```
@@ -536,10 +565,21 @@ const AUTODOCS_DEFAULT_ORDER = [:module, :constant, :type, :function, :macro]
 function Selectors.runner(::Type{Expanders.AutoDocsBlocks}, node, page, doc)
     @assert node.element isa MarkdownAST.CodeBlock
     x = node.element
-    is_canonical = parse_docs_args("autodocs", x.info)
+    lines = Documenter.find_block_in_file(x.code, page.source)
+    source = Documenter.locrepr(doc, page, lines)
+
+    success, name, d = parse_codeblock_args(
+        "@autodocs", x, doc, source;
+        allow_name = false,
+        allowed_kwargs = [:canonical],
+        bool_kwargs = [:canonical],
+    )
+    success || return
+
+    is_canonical = get(d, :canonical, true)
+
     curmod = get(page.globals.meta, :CurrentModule, Main)
     fields = Dict{Symbol, Any}()
-    lines = Documenter.find_block_in_file(x.code, page.source)
     @debug "Evaluating @autodocs block:\n$(x.code)"
     for (ex, str) in Documenter.parseblock(x.code, doc, page; lines)
         if Documenter.isassign(ex)
@@ -549,7 +589,6 @@ function Selectors.runner(::Type{Expanders.AutoDocsBlocks}, node, page, doc)
                 elseif ex.args[1] in (:Modules, :Order, :Pages, :Public, :Private)
                     fields[ex.args[1]] = Core.eval(curmod, ex.args[2])
                 else
-                    source = Documenter.locrepr(doc, page, lines)
                     @warn(
                         "In $source: `@autodocs` block has an unsupported " *
                             "keyword argument: $(ex.args[1])",
@@ -559,7 +598,7 @@ function Selectors.runner(::Type{Expanders.AutoDocsBlocks}, node, page, doc)
                 @docerror(
                     doc, :autodocs_block,
                     """
-                    failed to evaluate `$(strip(str))` in `@autodocs` block in $(Documenter.locrepr(doc, page, lines))
+                    failed to evaluate `$(strip(str))` in `@autodocs` block in $(source)
                     ```$(x.info)
                     $(x.code)
                     ```
@@ -590,7 +629,7 @@ function Selectors.runner(::Type{Expanders.AutoDocsBlocks}, node, page, doc)
                     @docerror(
                         doc, :autodocs_block,
                         """
-                        @autodocs ($(Documenter.locrepr(doc, page, lines))) encountered a bad docstring binding '$(binding)'
+                        @autodocs ($(source)) encountered a bad docstring binding '$(binding)'
                         ```$(x.info)
                         $(x.code)
                         ```
@@ -664,7 +703,7 @@ function Selectors.runner(::Type{Expanders.AutoDocsBlocks}, node, page, doc)
                 @docerror(
                     doc, :autodocs_block,
                     """
-                    duplicate docs found for '$(object.binding)' in $(Documenter.locrepr(doc, page, lines))
+                    duplicate docs found for '$(object.binding)' in $(source)
                     ```$(x.info)
                     $(x.code)
                     ``` $(DocSystem.public_unexported_msg(apistatus))
@@ -689,7 +728,7 @@ function Selectors.runner(::Type{Expanders.AutoDocsBlocks}, node, page, doc)
         @docerror(
             doc, :autodocs_block,
             """
-            '@autodocs' missing 'Modules = ...' in $(Documenter.locrepr(doc, page, lines))
+            '@autodocs' missing 'Modules = ...' in $(source)
             ```$(x.info)
             $(x.code)
             ```
@@ -705,10 +744,12 @@ end
 function Selectors.runner(::Type{Expanders.EvalBlocks}, node, page, doc)
     @assert node.element isa MarkdownAST.CodeBlock
     x = node.element
+    lines = Documenter.find_block_in_file(x.code, page.source)
+    source = Documenter.locrepr(doc, page, lines)
 
-    matched = match(r"^@eval(?:\s+([^\s;]+))?\s*$", x.info)
-    matched === nothing && error("invalid '@eval <name>' syntax: $(x.info)")
-    name = matched[1]
+    # parse codelang first, even in draft mode, to catch syntax errors
+    success, name, d = parse_codeblock_args("@eval", x, doc, source)
+    success || return
 
     # Bail early if in draft mode
     if Documenter.is_draft(doc, page)
@@ -720,7 +761,6 @@ function Selectors.runner(::Type{Expanders.EvalBlocks}, node, page, doc)
     # The sandboxed module -- either a new one or a cached one from this page.
     sandbox = Documenter.get_sandbox_module!(page.globals.meta, "atexample", name; share_default_module = share_default_module(page))
 
-    lines = Documenter.find_block_in_file(x.code, page.source)
     linenumbernode = LineNumberNode(
         lines === nothing ? 0 : lines.first, basename(page.source)
     )
@@ -737,7 +777,7 @@ function Selectors.runner(::Type{Expanders.EvalBlocks}, node, page, doc)
                 @docerror(
                     doc, :eval_block,
                     """
-                    failed to evaluate `@eval` block in $(Documenter.locrepr(doc, page, lines))
+                    failed to evaluate `@eval` block in $(source)
                     ```$(x.info)
                     $(x.code)
                     ```
@@ -755,7 +795,7 @@ function Selectors.runner(::Type{Expanders.EvalBlocks}, node, page, doc)
             @docerror(
                 doc, :eval_block,
                 """
-                Invalid type of object in @eval in $(Documenter.locrepr(doc, page, lines))
+                Invalid type of object in @eval in $(source)
                 ```$(x.info)
                 $(x.code)
                 ```
@@ -829,10 +869,16 @@ writer_supports_ansicolor(::Writer) = false
 function Selectors.runner(::Type{Expanders.ExampleBlocks}, node, page, doc)
     @assert node.element isa MarkdownAST.CodeBlock
     x = node.element
+    lines = Documenter.find_block_in_file(x.code, page.source)
+    source = Documenter.locrepr(doc, page, lines)
 
-    matched = match(r"^@example(?:\s+([^\s;]+))?\s*(;.*)?$", x.info)
-    matched === nothing && error("invalid '@example' syntax: $(x.info)")
-    name, kwargs = matched.captures
+    # parse codelang first, even in draft mode, to catch syntax errors
+    success, name, d = parse_codeblock_args(
+        "@example", x, doc, source;
+        allowed_kwargs = [:continued, :ansicolor],
+        bool_kwargs = [:continued, :ansicolor],
+    )
+    success || return
 
     # Bail early if in draft mode
     if Documenter.is_draft(doc, page)
@@ -844,17 +890,12 @@ function Selectors.runner(::Type{Expanders.ExampleBlocks}, node, page, doc)
     # The sandboxed module -- either a new one or a cached one from this page.
     sandbox = Documenter.get_sandbox_module!(page.globals.meta, "atexample", name; share_default_module = share_default_module(page))
     sym = nameof(sandbox)
-    lines = Documenter.find_block_in_file(x.code, page.source)
 
     # "parse" keyword arguments to example
-    continued = false
-    ansicolor = _any_color_fmt(doc)
-    if kwargs !== nothing
-        continued = occursin(r"\bcontinued\s*=\s*true\b", kwargs)
-        matched = match(r"\bansicolor\s*=\s*(true|false)\b", kwargs)
-        if matched !== nothing
-            ansicolor = matched[1] == "true"
-        end
+    continued = get(d, :continued, false)
+    ansicolor = get(d, :ansicolor, nothing)
+    if ansicolor === nothing
+        ansicolor = _any_color_fmt(doc)
     end
 
     @debug "Evaluating @example block:\n$(x.code)"
@@ -887,7 +928,7 @@ function Selectors.runner(::Type{Expanders.ExampleBlocks}, node, page, doc)
                 @docerror(
                     doc, :example_block,
                     """
-                    failed to run `@example` block in $(Documenter.locrepr(doc, page, lines))
+                    failed to run `@example` block in $(source)
                     ```$(x.info)
                     $(x.code)
                     ```
@@ -943,10 +984,15 @@ end
 function Selectors.runner(::Type{Expanders.REPLBlocks}, node, page, doc)
     @assert node.element isa MarkdownAST.CodeBlock
     x = node.element
+    lines = Documenter.find_block_in_file(x.code, page.source)
+    source = Documenter.locrepr(doc, page, lines)
 
-    matched = match(r"^@repl(?:\s+([^\s;]+))?\s*(;.*)?$", x.info)
-    matched === nothing && error("invalid '@repl' syntax: $(x.info)")
-    name, kwargs = matched.captures
+    success, name, d = parse_codeblock_args(
+        "@repl", x, doc, source;
+        allowed_kwargs = [:ansicolor],
+        bool_kwargs = [:ansicolor],
+    )
+    success || return
 
     # Bail early if in draft mode
     if Documenter.is_draft(doc, page)
@@ -959,15 +1005,11 @@ function Selectors.runner(::Type{Expanders.REPLBlocks}, node, page, doc)
     sandbox = Documenter.get_sandbox_module!(page.globals.meta, "atexample", name; share_default_module = share_default_module(page))
 
     # "parse" keyword arguments to repl
-    ansicolor = _any_color_fmt(doc)
-    if kwargs !== nothing
-        matched = match(r"\bansicolor\s*=\s*(true|false)\b", kwargs)
-        if matched !== nothing
-            ansicolor = matched[1] == "true"
-        end
+    ansicolor = get(d, :ansicolor, nothing)
+    if ansicolor === nothing
+        ansicolor = _any_color_fmt(doc)
     end
 
-    lines = Documenter.find_block_in_file(x.code, page.source)
     multicodeblock = MarkdownAST.CodeBlock[]
     linenumbernode = LineNumberNode(0, "REPL") # line unused, set to 0
     @debug "Evaluating @repl block:\n$(x.code)"
@@ -1021,10 +1063,15 @@ end
 function Selectors.runner(::Type{Expanders.SetupBlocks}, node, page, doc)
     @assert node.element isa MarkdownAST.CodeBlock
     x = node.element
+    lines = Documenter.find_block_in_file(x.code, page.source)
+    source = Documenter.locrepr(doc, page, lines)
 
-    matched = match(r"^@setup(?:\s+([^\s;]+))?\s*$", x.info)
-    matched === nothing && error("invalid '@setup <name>' syntax: $(x.info)")
-    name = matched[1]
+    # parse codelang first, even in draft mode, to catch syntax errors
+    success, name, d = parse_codeblock_args("@setup", x, doc, source)
+    success || return
+    if name === nothing
+        @warn "In $source: `@setup` block requires a name."
+    end
 
     # Bail early if in draft mode
     if Documenter.is_draft(doc, page)
@@ -1043,11 +1090,10 @@ function Selectors.runner(::Type{Expanders.SetupBlocks}, node, page, doc)
             include_string(sandbox, x.code)
         end
     catch err
-        lines = Documenter.find_block_in_file(x.code, page.source)
         @docerror(
             doc, :setup_block,
             """
-            failed to run `@setup` block in $(Documenter.locrepr(doc, page, lines))
+            failed to run `@setup` block in $(source)
             ```$(x.info)
             $(x.code)
             ```
@@ -1064,10 +1110,13 @@ end
 function Selectors.runner(::Type{Expanders.RawBlocks}, node, page, doc)
     @assert node.element isa MarkdownAST.CodeBlock
     x = node.element
+    lines = Documenter.find_block_in_file(x.code, page.source)
+    source = Documenter.locrepr(doc, page, lines)
 
-    m = match(r"@raw[ ](.+)$", x.info)
-    m === nothing && error("invalid '@raw <name>' syntax: $(x.info)")
-    node.element = Documenter.RawNode(Symbol(m[1]), x.code)
+    success, name, d = parse_codeblock_args("@raw", x, doc, source)
+    success || return
+    name === nothing && error("invalid '@raw <name>' syntax: $(x.info)")
+    node.element = Documenter.RawNode(Symbol(name), x.code)
     return
 end
 
@@ -1079,16 +1128,50 @@ iscode(x::MarkdownAST.CodeBlock, r::Regex) = occursin(r, x.info)
 iscode(x::MarkdownAST.CodeBlock, lang) = x.info == lang
 iscode(x, lang) = false
 
-const NAMEDHEADER_REGEX = r"^@id (.+)$"
+# Matches the destination of an `@id` link, both for named headers (`# [H](@id name)`,
+# handled by TrackHeaders) and for inline anchors on arbitrary content (handled by
+# collect_named_anchors!).
+const NAMED_ANCHOR_REGEX = r"^@id (.+)$"
 
 function namedheader(node::Node)
     @assert node.element isa MarkdownAST.Heading
     if length(node.children) == 1 && first(node.children).element isa MarkdownAST.Link
         url = first(node.children).element.destination
-        return occursin(NAMEDHEADER_REGEX, url)
+        return occursin(NAMED_ANCHOR_REGEX, url)
     else
         return false
     end
+end
+
+# Walk the whole page tree and turn every `[content](@id name)` link on non-header content
+# into an `AnchoredInline`, registering the anchor in `doc.internal.anchors`. Sharing that
+# AnchorMap with headers gives all `@id` anchors a single id namespace (so collisions are
+# caught by the existing uniqueness checks), lets them resolve through the existing `@ref`
+# header pipeline, and gets them written to the `objects.inv` inventory automatically.
+function collect_named_anchors!(page, doc)
+    for node in AbstractTrees.PreOrderDFS(page.mdast)
+        node.element isa MarkdownAST.Link || continue
+        m = match(NAMED_ANCHOR_REGEX, node.element.destination)
+        isnothing(m) && continue
+        # Links that are the sole child of a Heading are header anchors, handled (and removed
+        # from the tree) by TrackHeaders; guard against re-registering one here.
+        parent = node.parent
+        if !isnothing(parent) && parent.element isa MarkdownAST.Heading && length(parent.children) == 1
+            continue
+        end
+        # Slugify the id exactly as TrackHeaders does for named headers, so that inline and
+        # header `@id` anchors share identical id semantics (and never emit an invalid HTML
+        # id, e.g. one containing spaces).
+        id = Documenter.slugify(String(m[1]))
+        # The anchor and the element carrying it are mutually referential, so the anchor is
+        # registered with no object and told about the AnchoredInline once that exists.
+        anchor = Documenter.anchor_add!(doc.internal.anchors, nothing, id, page.build)
+        element = Documenter.AnchoredInline(anchor)
+        anchor.object = element
+        node.element = element
+        anchor.node = node
+    end
+    return
 end
 
 # Remove any `# hide` lines, leading/trailing blank lines, and trailing whitespace.
@@ -1127,6 +1210,43 @@ function create_docsnode(docstrings, results, object, page, doc)
         push!(docsnode.metas, markdown.meta)
     end
     return Node(docsnode)
+end
+
+# Compute the per-docstring anchor ids (cf. DocsNode.subslugs) for every DocsNode in the
+# document. Must run after all pages have been expanded so that collisions with any real
+# docstring anchor in the document can be detected.
+function populate_subslugs!(doc::Documenter.Document)
+    for (_, docsnode) in doc.internal.objects
+        populate_subslugs!(docsnode, doc)
+    end
+    return
+end
+
+function populate_subslugs!(docsnode::Documenter.DocsNode, doc::Documenter.Document)
+    n = length(docsnode.results)
+    used = Set{String}()
+    for (i, result) in enumerate(docsnode.results)
+        # Keyword docstrings have no :typesig (cf. DocSystem.docstr).
+        typesig = get(result.data, :typesig, nothing)
+        subslug = nothing
+        if typesig !== nothing
+            # The slug this docstring would have gotten as an explicit signature entry.
+            candidate = Documenter.slugify(
+                Documenter.Object(docsnode.object.binding, typesig, docsnode.object.noncanonical_extra)
+            )
+            if !Documenter.anchor_exists(doc.internal.docs, candidate) && !(candidate in used)
+                subslug = candidate
+            end
+        end
+        if subslug === nothing && n > 1
+            # Positional fallback. Omitted for single-docstring nodes, where the
+            # DocsNode's own anchor already identifies the docstring.
+            subslug = string(docsnode.anchor.id, "-doc-", i)
+        end
+        subslug === nothing || push!(used, subslug)
+        push!(docsnode.subslugs, subslug)
+    end
+    return
 end
 
 function highlightsig!(node::Node)

@@ -122,6 +122,23 @@ function slugify(s::AbstractString)
 end
 slugify(object) = string(object) # Non-string slugifying doesn't do anything.
 
+# Render doc bindings with syntax that can be copy-pasted as valid Julia code.
+# Workaround for <https://github.com/JuliaDocs/Documenter.jl/issues/2844>: in
+# the Julia documentation, `Base.:(:)` was being displayed as `Base.::`. This
+# has been fixed in <https://github.com/JuliaLang/julia/pull/61043> but until
+# this fix is available in Julia versions, we replace calls to `string` on
+# bindings by `Documenter.bindingstring`. In the future, we may be able to
+# get rid of this again.
+function bindingstring(binding::Binding)
+    if VERSION < v"1.14.0-DEV.1731"
+        s = string(binding)
+        op_prefix = string(binding.mod, ".:")
+        return startswith(s, op_prefix) ? string(binding.mod, ".", sprint(show, binding.var)) : s
+    else
+        return string(binding)
+    end
+end
+
 # Parse code blocks.
 
 """
@@ -236,7 +253,7 @@ end
 # Finding submodules.
 
 """
-Returns the set of submodules of a given root module/s.
+Returns the set of submodules of the given root module(s).
 """
 function submodules(modules::Vector{Module}; ignore = Set{Module}())
     out = Set{Module}()
@@ -290,7 +307,7 @@ splitexpr(other) = error("Invalid @var syntax `$other`.")
 """
     object(ex, str)
 
-Returns a expression that, when evaluated, returns an [`Object`](@ref) representing `ex`.
+Returns an expression that, when evaluated, returns an [`Object`](@ref) representing `ex`.
 """
 function object(ex::Union{Symbol, Expr}, str::AbstractString)
     binding = Expr(:call, Binding, splitexpr(Docs.namify(ex))...)
@@ -309,7 +326,7 @@ function object(qn::QuoteNode, str::AbstractString)
 end
 
 function Base.print(io::IO, obj::Object)
-    print(io, obj.binding)
+    print(io, bindingstring(obj.binding))
     print_signature(io, obj.signature)
     print_extra(io, obj.noncanonical_extra)
     return
@@ -372,8 +389,8 @@ if the directory is a "root". An example predicate is `is_git_repo_root` that ch
 the directory is a Git repository root.
 
 The `dbdir` keyword argument specifies the name of the directory we are searching for to
-determine if this is a repository or not. If there is a file called `dbdir`, then it's
-contents is checked under the assumption that it is a Git worktree or a submodule.
+determine if this is a repository or not. If there is a file called `dbdir`, then its
+contents are checked under the assumption that it is a Git worktree or a submodule.
 """
 function find_root_parent(f, path)
     ispath(path) || throw(ArgumentError("find_root_parent called with non-existent path\n path: $path"))
@@ -390,11 +407,11 @@ end
 """
     $(SIGNATURES)
 
-Check is `directory` is a Git repository root.
+Check if `directory` is a Git repository root.
 
 The `dbdir` keyword argument specifies the name of the directory we are searching for to
-determine if this is a repository or not. If there is a file called `dbdir`, then it's
-contents is checked under the assumption that it is a Git worktree or a submodule.
+determine if this is a repository or not. If there is a file called `dbdir`, then its
+contents are checked under the assumption that it is a Git worktree or a submodule.
 """
 function is_git_repo_root(directory::AbstractString; dbdir = ".git")
     isdir(directory) || error("is_git_repo_root called with non-directory path: $directory")
@@ -479,7 +496,7 @@ end
 $(TYPEDSIGNATURES)
 
 Determines the GitHub remote of a directory by checking `remote.origin.url` of the
-repository. Returns a [`Remotes.GitHub`](@ref), or `nothing` is something has gone wrong
+repository. Returns a [`Remotes.GitHub`](@ref), or `nothing` if something has gone wrong
 (e.g. it's run on a directory not in a Git repo, or `origin.url` points to a non-GitHub
 remote).
 
@@ -537,7 +554,7 @@ isabsurl(url) = occursin(ABSURL_REGEX, url)
 const ABSURL_REGEX = r"^[[:alpha:]+-.]+://"
 
 """
-    mdparse(s::AbstractString; mode=:single)
+    mdparse(s::AbstractString; mode = :single)
 
 Parses the given string as Markdown using `Markdown.parse`, but strips away the surrounding
 layers, such as the outermost `Markdown.MD`. What exactly is returned depends on the `mode`
@@ -617,9 +634,10 @@ keyword argument, or whether the keyword argument was not passed at all.
 
 ```julia
 function foo(; kwarg = Default("default value"))
-    if isa(kwarg, Default)
+    return if isa(kwarg, Default)
         # User did not explicitly pass a value for kwarg
-    else kwarg === "default value"
+    else
+        kwarg === "default value"
         # User passed "default value" explicitly
     end
 end
@@ -638,6 +656,186 @@ Extracts the language identifier from the info string of a Markdown code block.
 function codelang(infostring::AbstractString)
     m = match(r"^\s*(\S*)", infostring)
     return m[1]
+end
+
+"""
+    parse_codelang(block::MarkdownAST.CodeBlock)
+
+Parse the "codelang" part of code blocks, that is, the `info` field
+of a `MarkdownAST.CodeBlock`.
+
+Returns either `nothing` (indicating a parsing error), or else a tuple
+`(lang, name, kwargs)` where `lang` is a string, and both `name` and `kwargs`
+are either `nothing` or a `String`.
+
+# Examples
+
+```jldoctest; setup = :(using Documenter, MarkdownAST)
+julia> Documenter.parse_codelang(MarkdownAST.CodeBlock("jldoctest", "julia> 1+1"))
+("jldoctest", nothing, nothing)
+
+julia> Documenter.parse_codelang(MarkdownAST.CodeBlock("@eval name", "julia> 1+1"))
+("@eval", "name", nothing)
+
+julia> Documenter.parse_codelang(MarkdownAST.CodeBlock("@example name; key1 = value1, key2 = value2", "julia> 1+1"))
+("@example", "name", "key1 = value1, key2 = value2")
+```
+"""
+function parse_codelang(block::MarkdownAST.CodeBlock)
+    re = r"^([^\s;]+)(?:\s+([^\s;]+))?\s*(;\s*(.*))?$"
+    matched = match(re, block.info)
+    matched === nothing && return nothing
+    lang, name, _, kwargs_str = matched.captures
+
+    # Reject a bare trailing `;` so `@lang;` is treated as invalid syntax instead
+    # of silently behaving like an empty keyword argument list.
+    kwargs_str !== nothing && isempty(strip(kwargs_str)) && return nothing
+
+    return lang, name, kwargs_str
+end
+
+function parse_codelang(expected_lang::String, block::MarkdownAST.CodeBlock, doc, source)
+    res = parse_codelang(block)
+    if res === nothing
+        @docerror(
+            doc, :parse_error,
+            """
+            invalid syntax for fenced code block in $(source)
+            Use `$(expected_lang) name; key1 = value1, key2 = value2`
+
+            ```$(block.info)
+            $(block.code)
+            ```
+            """
+        )
+        return false, nothing, nothing
+    elseif res[1] != expected_lang
+        # this case really shouldn't be possible if the caller did not screw up
+        error("internal error: expected $(expected_lang) code block in $(source)")
+    end
+    return true, res[2], res[3]
+end
+
+
+function parse_kwargs(lang::String, kwargs_str::Nothing, block::MarkdownAST.CodeBlock, doc, source)
+    return Dict{Symbol, Any}()
+end
+
+function parse_kwargs(lang::String, kwargs_str::AbstractString, block::MarkdownAST.CodeBlock, doc, source)
+    # parse keyword arguments
+    kwargs = try
+        Meta.parse("f(; $(kwargs_str))")
+    catch e
+        e isa Meta.ParseError || rethrow(e)
+        @docerror(
+            doc, :parse_error,
+            """
+            Unable to parse $(lang) keyword arguments in $(source)
+            Use `$(lang) name; key1 = value1, key2 = value2`
+
+            ```$(block.info)
+            $(block.code)
+            ```
+            """, parse_error = e
+        )
+        return nothing
+    end
+
+    # Parse as a synthetic function call to ensure comma-separated keywords are
+    # represented unambiguously as `Expr(:kw, ...)` entries.
+    if !(
+            isa(kwargs, Expr) &&
+                kwargs.head === :call &&
+                length(kwargs.args) == 2 &&
+                isa(kwargs.args[2], Expr) &&
+                kwargs.args[2].head === :parameters
+        )
+        @docerror(
+            doc, :parse_error,
+            """
+            invalid syntax for $(lang) keyword arguments in $(source)
+            Use ```$(lang) name; key1 = value1, key2 = value2
+
+            ```$(block.info)
+            $(block.code)
+            ```
+            """
+        )
+        return nothing
+    end
+
+    d = Dict{Symbol, Any}()
+    for kwarg in kwargs.args[2].args
+        if !(isa(kwarg, Expr) && kwarg.head === :kw && isa(kwarg.args[1], Symbol))
+            @docerror(
+                doc, :parse_error,
+                """
+                invalid syntax for $(lang) keyword arguments in $(source)
+                Use ```$(lang) name; key1 = value1, key2 = value2
+
+                ```$(block.info)
+                $(block.code)
+                ```
+                """
+            )
+            return nothing
+        end
+        d[kwarg.args[1]] = kwarg.args[2]
+        # We don't attempt to evaluate the values here, and
+        # leave this to the caller who is in a better position
+        # to decided whether doing so is appropriate, and if so,
+        # in which context.
+    end
+
+    return d
+end
+
+function validate_codeblock_args(
+        lang::String, name, kwargs::Dict{Symbol, Any}, source;
+        allow_name::Bool = true,
+        allowed_kwargs::Vector{Symbol} = Symbol[],
+        bool_kwargs::Vector{Symbol} = Symbol[],
+    )
+    if !allow_name && name !== nothing
+        @warn "In $source: `$lang` block does not support a name; ignoring `$(name)`."
+        name = nothing
+    end
+
+    filtered = Dict{Symbol, Any}()
+    for (k, v) in kwargs
+        if !(k in allowed_kwargs)
+            @warn "In $source: `$lang` block has an unsupported keyword argument: $(k)"
+            continue
+        end
+        if (k in bool_kwargs) && !isa(v, Bool)
+            vrepr = v isa QuoteNode ? repr(v.value) : repr(v)
+            @warn "In $source: `$lang` block keyword argument `$(k)` must be `true` or `false`; ignoring $(vrepr)"
+            continue
+        end
+        filtered[k] = v
+    end
+    return name, filtered
+end
+
+function parse_codeblock_args(
+        lang::String, block::MarkdownAST.CodeBlock, doc, source;
+        allow_name::Bool = true,
+        allowed_kwargs::Vector{Symbol} = Symbol[],
+        bool_kwargs::Vector{Symbol} = Symbol[],
+    )
+    success, name, kwargs_str = parse_codelang(lang, block, doc, source)
+    success || return false, nothing, nothing
+
+    kwargs = parse_kwargs(lang, kwargs_str, block, doc, source)
+    kwargs === nothing && return false, nothing, nothing
+
+    name, kwargs = validate_codeblock_args(
+        lang, name, kwargs, source;
+        allow_name = allow_name,
+        allowed_kwargs = allowed_kwargs,
+        bool_kwargs = bool_kwargs,
+    )
+    return true, name, kwargs
 end
 
 function get_sandbox_module!(meta, prefix, name = nothing; share_default_module = false)
@@ -675,7 +873,7 @@ Calls `git remote show \$(remotename)` to try to determine the main (development
 of the remote repository. Returns `master` and prints a warning if it was unable to figure
 it out automatically.
 
-`root` is the the directory where `git` gets run. `varname` is just informational and used
+`root` is the directory where `git` gets run. `varname` is just informational and used
 to construct the warning messages.
 """
 function git_remote_head_branch(varname, root; remotename = "origin", fallback = "master")

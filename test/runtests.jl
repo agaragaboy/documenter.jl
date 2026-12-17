@@ -29,6 +29,18 @@ end
     @info "Building docsxref/make.jl"
     include("docsxref/make.jl")
 
+    # Test cross-references with method arguments
+    @info "Building xref_signatures/make.jl"
+    include("xref_signatures/make.jl")
+
+    # Per-docstring anchors in aggregated @docs entries
+    @info "Building docs_subanchors/make.jl"
+    include("docs_subanchors/make.jl")
+
+  # Test that a non-unique header slug is reported and never resolved as a binding
+    @info "Building duplicate_headers/make.jl"
+    include("duplicate_headers/make.jl")
+
     # Warnings
     @info "Building warnings/make.jl"
     include("warnings/make.jl")

@@ -11,7 +11,7 @@ keyword arguments: `analytics`, `assets`, `canonical`, `disable_git`, `edit_link
 `prettyurls`, `collapselevel`, `sidebar_sitename`, `highlights`, `mathengine` and `footer`.
 
 **`sitename`** is the site's title displayed in the title bar and at the top of the
-*navigation menu. It is also written into the inventory (see below).
+navigation menu. It is also written into the inventory (see below).
 This argument is mandatory for [`HTMLWriter`](@ref).
 
 **`pages`** defines the hierarchy of the navigation menu.
@@ -56,7 +56,7 @@ is borrowed from the [Sphinx project](https://www.sphinx-doc.org/en/master/). It
 of a plain text header that includes the project name, taken from the `sitename` argument
 to [`Documenter.makedocs`](@ref), and a project `version` taken from the
 `inventory_version` argument of the [`HTML`](@ref) options, or automatically
-determined by [`deploydocs`](@ref Documenter.deploydocs) for tagged releases.
+determined by [`deploydocs`](@ref `Documenter.deploydocs`) for tagged releases.
 The bulk of the file is a list of plain text records, compressed with gzip. See
 [Inventory Generation](https://juliadocs.org/DocumenterInterLinks.jl/stable/write_inventory/)
 for details on these records.
@@ -88,7 +88,7 @@ const THEMES = ["documenter-light", "documenter-dark", "catppuccin-latte", "catp
 "The root directory of the HTML assets."
 const ASSETS = normpath(joinpath(@__DIR__, "..", "..", "assets", "html"))
 "The version of minisearch to use."
-const MINISEARCH_VERSION = "6.1.0"
+const MINISEARCH_VERSION = "6.2.0"
 "The directory where all the Sass/SCSS files needed for theme building are."
 const ASSETS_SASS = joinpath(ASSETS, "scss")
 "Directory for the compiled CSS files of the themes."
@@ -133,10 +133,10 @@ HTTP or HTTPS URL.
 It accepts the following keyword arguments:
 
 **`class`** can be used to override the asset class, which determines how exactly the asset
-gets included in the HTML page. This is necessary if the class can not be determined
+gets included in the HTML page. This is necessary if the class cannot be determined
 automatically (default).
 
-Should be one of: `:js`, `:css` or `:ico`. They become a `<script>`,
+Should be one of: `:js`, `:css` or `:ico`. They become `<script>`,
 `<link rel="stylesheet" type="text/css">` and `<link rel="icon" type="image/x-icon">`
 elements in `<head>`, respectively.
 
@@ -147,16 +147,18 @@ when it is necessary to override the asset class of a local asset.
 # Usage
 
 ```julia
-Documenter.HTML(assets = [
-    # Standard local asset
-    "assets/extra_styles.css",
-    # Standard remote asset (extension used to determine that class = :js)
-    asset("https://example.com/jslibrary.js"),
-    # Setting asset class manually, since it can't be determined manually
-    asset("https://example.com/fonts", class = :css),
-    # Same as above, but for a local asset
-    asset("asset/foo.script", class=:js, islocal=true),
-])
+Documenter.HTML(
+    assets = [
+        # Standard local asset
+        "assets/extra_styles.css",
+        # Standard remote asset (extension used to determine that class = :js)
+        asset("https://example.com/jslibrary.js"),
+        # Setting asset class manually, since it can't be determined automatically
+        asset("https://example.com/fonts", class = :css),
+        # Same as above, but for a local asset
+        asset("asset/foo.script", class = :js, islocal = true),
+    ]
+)
 ```
 """
 function asset(uri; class = nothing, islocal = false, attributes = Dict{Symbol, String}())
@@ -337,14 +339,14 @@ the links to the remote repository.
 
 **`edit_link`** can be used to specify which branch, tag or commit (when passed a `String`)
 in the remote repository the edit buttons point to. If a special `Symbol` value `:commit`
-is passed, the current commit will be used instead. If set to `nothing`, the link edit link
+is passed, the current commit will be used instead. If set to `nothing`, the edit link
 will be hidden altogether. By default, Documenter tries to determine it automatically by
 looking at the `origin` remote, and falls back to `"master"` if that fails.
 
 **`repolink`** can be used to override the URL of the Git repository link in the top navbar
 (if passed a `String`). By default, Documenter attempts to determine the link from the Git
 remote of the repository (e.g. specified via the `remotes` argument of
-[`makedocs`](@ref Documenter.makedocs)). Passing a `nothing` disables the repository link.
+[`makedocs`](@ref `Documenter.makedocs`)). Passing a `nothing` disables the repository link.
 
 **`canonical`** specifies the canonical URL for your documentation. We recommend
 you set this to the base url of your stable documentation, e.g. `https://documenter.juliadocs.org/stable`.
@@ -355,7 +357,7 @@ Default is `nothing`, in which case no canonical link is set.
 **`assets`** can be used to include additional assets (JS, CSS, ICO etc. files). See below
 for more information.
 
-**`analytics`** can be used specify the Google Analytics tracking ID.
+**`analytics`** can be used to specify the Google Analytics tracking ID.
 
 **`collapselevel`** controls the navigation level visible in the sidebar. Defaults to `2`.
 To show fewer levels by default, set `collapselevel = 1`.
@@ -381,7 +383,7 @@ passing options to the [`KaTeX`](@ref) or [`MathJax2`](@ref)/[`MathJax3`](@ref) 
 
 **`description`** is the site-wide description that displays in page previews and search
 engines. Defaults to `"Documentation for \$sitename"`, where `sitename` is defined as
-an argument to [`makedocs`](@ref Documenter.makedocs).
+an argument to [`makedocs`](@ref `Documenter.makedocs`).
 
 **`footer`** can be a valid single-line markdown `String` or `nothing` and is displayed below
 the page navigation. Defaults to `"Powered by [Documenter.jl](https://github.com/JuliaDocs/Documenter.jl)
@@ -404,7 +406,7 @@ Setting it to `nothing` will disable writing to files, and setting to `0` means 
 will be written to files. Defaults to `8 KiB`.
 
 **`size_threshold`** sets the maximum allowed HTML file size (in bytes) that Documenter is allowed to
-generate for a page. If the generated HTML file is larged than this, Documenter will throw an error and
+generate for a page. If the generated HTML file is larger than this, Documenter will throw an error and
 the build will fail. If set to `nothing`, the file sizes are not checked. Defaults to `200 KiB` (but
 increases of this default value will be considered to be non-breaking).
 
@@ -414,30 +416,30 @@ print a warning, instead of throwing an error. Defaults to `100 KiB`, and must b
 
 **`size_threshold_ignore`** can be passed a list of pages for which the size thresholds are completely
 ignored (silently). The arguments should be the same file paths as for the `pages` argument of
-[`makedocs`](@ref Documenter.makedocs). Using this argument to ignore a few specific pages is preferred
+[`makedocs`](@ref `Documenter.makedocs`). Using this argument to ignore a few specific pages is preferred
 over setting a high general limit, or disabling the size checking altogether.
 
 !!! note "Purpose of HTML size thresholds"
 
     The size threshold, with a reasonable default, exists so that users would not deploy huge pages
-    accidentally (which among other this will result in bad UX for the readers and negatively impacts
+    accidentally (which among other things will result in bad UX for the readers and negatively impacts
     SEO). It is relatively easy to have e.g. an `@example` produce a lot of output.
 
 ## Experimental options
 
-**`prerender`** a boolean (`true` or `false` (default)) for enabling prerendering/build
+**`prerender`** is a boolean (`true` or `false` (default)) for enabling prerendering/build
 time application of syntax highlighting of code blocks. Requires a `node` (NodeJS)
 executable to be available in `PATH` or to be passed as the `node` keyword.
 
-**`node`** path to a `node` (NodeJS) executable used for prerendering.
+**`node`** is the path to a `node` (NodeJS) executable used for prerendering.
 
-**`highlightjs`** file path to custom highglight.js library to be used with prerendering.
+**`highlightjs`** is the file path to a custom highlight.js library to be used with prerendering.
 
-**`inventory_version`** a version string to write to the header of the
+**`inventory_version`** is a version string to write to the header of the
 `objects.inv` inventory file. This should be a valid version number without a `v` prefix.
 Defaults to the `version` defined in the `Project.toml` file in the parent folder of the
 documentation root. Setting this to an empty string leaves the `version` in the inventory
-unspecified until [`deploydocs`](@ref Documenter.deploydocs) runs and automatically sets the
+unspecified until [`deploydocs`](@ref `Documenter.deploydocs`) runs and automatically sets the
 `version` for any tagged release.
 
 # Default and custom assets
@@ -445,7 +447,7 @@ unspecified until [`deploydocs`](@ref Documenter.deploydocs) runs and automatica
 Documenter copies all files under the source directory (e.g. `/docs/src/`) over
 to the compiled site. It also copies a set of default assets from `/assets/html/`
 to the site's `assets/` directory, unless the user already had a file with the
-same name, in which case the user's files overrides the Documenter's file.
+same name, in which case the user's file overrides Documenter's file.
 This could, in principle, be used for customizing the site's style and scripting.
 
 The HTML output also links certain custom assets to the generated HTML documents,
@@ -461,7 +463,7 @@ themes.
 
 Similarly, for the **preview image**, Documenter checks for the existence of
 `assets/preview.{png,webp,gif,jpg,jpeg}` in order. Assuming that `canonical` has
-been set, the canonical URL for the image gets constructed, , and a set of
+been set, the canonical URL for the image gets constructed, and a set of
 HTML `<meta>` tags are generated for the image, ensuring that the image shows
 up in link previews. The preview image will not be shown if `canonical` is not set.
 
@@ -471,7 +473,7 @@ in the order in which they are given. The type of the asset (i.e. whether it is 
 included with a `<script>` or a `<link>` tag) is determined by the file's extension --
 either `.js`, `.ico`[^1], or `.css` (unless overridden with [`asset`](@ref)).
 
-Simple strings are assumed to be local assets and that each correspond to a file relative to
+Simple strings are assumed to be local assets, each corresponding to a file relative to
 the documentation source directory (conventionally `src/`). Non-local assets, identified by
 their absolute URLs, can be included with the [`asset`](@ref) function.
 
@@ -483,7 +485,7 @@ struct HTML <: Documenter.Writer
     edit_link::Union{String, Symbol, Nothing}
     repolink::Union{String, Nothing, Default{Nothing}}
     canonical::Union{String, Nothing}
-    assets::Vector{<:HTMLHeadContent}
+    assets::Vector{HTMLHeadContent}
     analytics::String
     collapselevel::Int
     sidebar_sitename::Bool
@@ -952,7 +954,7 @@ function Base.showerror(io::IO, ::HTMLSizeThresholdError)
 end
 
 """
-Copies an asset from Documenters `assets/html/` directory to `doc.user.build`.
+Copies an asset from Documenter's `assets/html/` directory to `doc.user.build`.
 Returns the path of the copied asset relative to `.build`.
 """
 function copy_asset(file, doc)
@@ -1489,7 +1491,7 @@ function edit_link(f, ctx, navnode)
         f(view_logo, title, editpath)
         return
     end
-    # If the user has disable Git, then we can not determine edit links
+    # If the user has disabled Git, then we cannot determine edit links
     ctx.settings.disable_git && return
     # If the user has passed HTML(edit_link = nothing), then all edit links (with relative
     # paths) are disabled.
@@ -1833,6 +1835,16 @@ function domify(dctx::DCtx, node::Node, ah::Documenter.AnchoredHeader)
     )
 end
 
+function domify(dctx::DCtx, node::Node, ai::Documenter.AnchoredInline)
+    @tags span
+    id = lstrip(Documenter.anchor_fragment(ai.anchor), '#')
+    # A `<span id=...>` (rather than `<a id=...>`) so the anchored content renders exactly as
+    # it would without the anchor: it is a valid fragment/scroll target, but avoids link
+    # styling on non-link content and nesting an <a> inside the content (which may itself be a
+    # link or image).
+    return span[:id => id](domify(dctx, node.children))
+end
+
 struct ListBuilder
     es::Vector
 end
@@ -1887,7 +1899,7 @@ function domify(dctx::DCtx, ::Node, indexnode::Documenter.IndexNode)
         path = joinpath(navnode_dir, path) # links in IndexNodes are relative to current page
         path = pretty_url(ctx, relhref(navnode_url, get_url(ctx, path)))
         url = string(path, "#", Documenter.slugify(object))
-        li(a[:href => url](code("$(object.binding)")))
+        li(a[:href => url](code(Documenter.bindingstring(object.binding))))
     end
     return ul(lis)
 end
@@ -1902,7 +1914,7 @@ function domify(dctx::DCtx, mdast_node::Node, docsnode::Documenter.DocsNode)
     rec = SearchRecord(
         ctx, navnode;
         fragment = Documenter.anchor_fragment(docsnode.anchor),
-        title = string(docsnode.object.binding),
+        title = Documenter.bindingstring(docsnode.object.binding),
         category = Documenter.doccat(docsnode.object),
         text = mdflatten(mdast_node)
     )
@@ -1913,7 +1925,7 @@ function domify(dctx::DCtx, mdast_node::Node, docsnode::Documenter.DocsNode)
             summary[
                 :id => docsnode.anchor.id,
             ](
-                a[".docstring-binding", :href => "#$(docsnode.anchor.id)"](code("$(docsnode.object.binding)")),
+                a[".docstring-binding", :href => "#$(docsnode.anchor.id)"](code(Documenter.bindingstring(docsnode.object.binding))),
                 " — ", # &mdash;
                 span[".docstring-category"]("$(Documenter.doccat(docsnode.object))")
             ),
@@ -1936,8 +1948,16 @@ function domify_doc(dctx::DCtx, node::Node)
     # The `:results` field contains a vector of `Docs.DocStr` objects associated with
     # each markdown object. The `DocStr` contains data such as file and line info that
     # we need for generating correct source links.
-    return map(zip(node.element.mdasts, node.element.results)) do (markdown, result)
+    return map(eachindex(node.element.mdasts)) do i
+        markdown, result = node.element.mdasts[i], node.element.results[i]
         ret = section(div(domify(dctx, markdown)))
+        # Add the per-docstring anchor id, if any (cf. DocsNode.subslugs). The `get`
+        # guards against DocsNodes constructed outside of the normal expander pipeline,
+        # for which .subslugs may not have been populated.
+        subslug = get(node.element.subslugs, i, nothing)
+        if subslug !== nothing
+            push!(ret.attributes, :id => subslug)
+        end
         # When a source link is available then print the link.
         if !ctx.settings.disable_git
             url = Documenter.source_url(ctx.doc, result)
@@ -2044,7 +2064,7 @@ function relhref(from, to)
 end
 
 """
-Returns the full path corresponding to a path of a `.md` page file. The the input and output
+Returns the full path corresponding to a path of a `.md` page file. The input and output
 paths are assumed to be relative to `src/`.
 """
 function get_url(ctx, path::AbstractString)
@@ -2063,7 +2083,7 @@ end
 
 """
 Generates a unique file for the output of an at-example block if it goes over the configured
-size threshold, and returns the filename (that should be in the same directory are the
+size threshold, and returns the filename (that should be in the same directory as the
 corresponding HTML file). If the data is under the threshold, no file is created, and the
 function returns `nothing`.
 """
@@ -2155,7 +2175,7 @@ Returns the full path of a [`Documenter.NavNode`](@ref) relative to `src/`.
 get_url(ctx, navnode::Documenter.NavNode) = get_url(ctx, navnode.page)
 
 """
-If `prettyurls` for [`HTML`](@ref Documenter.HTML) is enabled, returns a "pretty" version of
+If `prettyurls` for [`HTML`](@ref `Documenter.HTML`) is enabled, returns a "pretty" version of
 the `path` which can then be used in links in the resulting HTML file.
 """
 function pretty_url(ctx, path::AbstractString)
@@ -2169,7 +2189,7 @@ function pretty_url(ctx, path::AbstractString)
 end
 
 """
-If `canonical` for [`HTML`](@ref Documenter.HTML) is set, returns the canonical
+If `canonical` for [`HTML`](@ref `Documenter.HTML`) is set, returns the canonical
 URL of a `path` or [`Documenter.NavNode`](@ref), otherwise returns nothing.
 """
 function canonical_url(ctx, path_or_navnode)
@@ -2299,6 +2319,10 @@ domify(dctx::DCtx, node::Node, ::MarkdownAST.BlockQuote) = DOM.Tag(:blockquote)(
 
 domify(dctx::DCtx, node::Node, ::MarkdownAST.Strong) = DOM.Tag(:strong)(domify(dctx, node.children))
 
+domify(dctx::DCtx, node::Node, ::MarkdownAST.Emph) = DOM.Tag(:em)(domify(dctx, node.children))
+
+domify(dctx::DCtx, node::Node, ::MarkdownAST.Strikethrough) = DOM.Tag(:del)(domify(dctx, node.children))
+
 function domify(dctx::DCtx, ::Node, c::MarkdownAST.CodeBlock)
     ctx = dctx.ctx
     settings = ctx.settings
@@ -2381,11 +2405,13 @@ function domify(dctx::DCtx, node::Node, i::ImageElements)
     end
 end
 
-domify(dctx::DCtx, node::Node, ::MarkdownAST.Emph) = DOM.Tag(:em)(domify(dctx, node.children))
-
 domify(::DCtx, ::Node, m::MarkdownAST.DisplayMath) = DOM.Tag(:p)[".math-container"](string("\\[", m.math, "\\]"))
 
 domify(::DCtx, ::Node, m::MarkdownAST.InlineMath) = DOM.Tag(:span)(string('$', m.math, '$'))
+
+domify(::DCtx, ::Node, html::MarkdownAST.HTMLBlock) = DOM.Tag(Symbol("#RAW#"))(html.html)
+
+domify(::DCtx, ::Node, html::MarkdownAST.HTMLInline) = DOM.Tag(Symbol("#RAW#"))(html.html)
 
 domify(::DCtx, ::Node, m::MarkdownAST.LineBreak) = DOM.Tag(:br)()
 # TODO: Implement SoftBreak, Backslash (but they don't appear in standard library Markdown conversions)

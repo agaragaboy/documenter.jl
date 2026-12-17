@@ -7,9 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+* In the HTML output, each docstring `<section>` of an aggregated docstring block (e.g. a bare `Foo.bar` in `@docs`, which includes all of the binding's docstrings) now has an `id` attribute matching the anchor the docstring would have had as an explicit signature entry (e.g. `Foo.bar-Tuple{Any, Any}`), with a positional fallback (e.g. `Foo.bar-doc-2`) when the signature is unavailable or the anchor is already taken elsewhere. This makes it possible to deep-link to a specific method's docstring within an aggregated entry.
+* `doctest` now accepts a `meta` keyword, like `makedocs` does, so that a global `DocTestSetup` can be set for the doctests on manual pages when they are run through `doctest`. ([#2512], [#2697])
+
+## Version [v1.18.0] - 2026-08-28
+
+### Added
+
+* The `[content](@id name)` syntax can now attach a named, cross-referenceable anchor to arbitrary inline content (such as text or a thumbnail image), not just headers. These anchors resolve via `@ref`, share a single id namespace with header labels, and are written to the `objects.inv` inventory as `std:label` entries. ([#745])
+* Large Markdown tables in LaTeX / PDF output now use `xltabular`, so they break across pages with a repeated header row instead of being silently dropped or aborting the build with `Dimension too large`. ([#2963])
+
+### Changed
+
+* Change type of `HTML.assets` field to `Vector{HTMLHeadContent}` to allow configuring dynamically in plugins. ([#2925])
+* JuliaMono has been updated from `v0.050` to `v0.63.2`. ([#2953])
+* Minisearchjs has been updated from `v6.1.0` to `v6.2.0` and is served via `cdnjs` instead of `jsdelivr`. ([#2973], [#2212], [#2976])
+* The SSH deploy key instructions in the manual now cover GitHub Actions directly, naming the settings pages for both halves of the key pair and disambiguating repository secrets from variables and environment secrets. ([#2403])
+
+### Fixed
+
+* Fixed an `Unexpected repository roots` error when `makedocs` runs in a Git repository nested inside a directory configured in `remotes`; the repository's own remote is now used for the main repository, and the `remotes` entry applies to the surrounding paths. ([#2868])
+* Fixed headers hidden by the navbar. ([#2905])
+* Tightened `@ref` classification so references are matched more consistently by syntax. Plain link text is now a header reference only; a docstring must be written as ```[`makedocs`](@ref)``` rather than `[makedocs](@ref)`. Backticked text still falls back to a header, since a header title may itself be code. ([#2678], [#2961])
+* Reverted the eager failure on a non-unique header slug added in [#2787], which also rejected references that resolve correctly ([#2843]) and prevented plugin resolvers from running; see [#2960] for details. ([#2668], [#2787], [#2843], [#2960], [#2961])
+* Footnote previews are no longer clipped by a surrounding table or code block, are kept within the viewport, and stay open while the pointer is over them, so that long previews can be scrolled. ([#2894], [#2956])
+* LaTeX: a footnote containing a code block no longer breaks the PDF build. ([#2958])
+
+## Version [v1.17.0] - 2026-02-20
+
+### Added
+
 * The version selector now also preserves the anchor (hash) when switching between documentation versions. Additionally, the outdated/dev version warning banner now also tries to keep you on the same page (and position) when linking to the latest stable release. ([#2880])
 * Added `Remotes.Forgejo` for specifying a `Remote` hosted on a Forgejo instance (such as codeberg.org). ([#2857])
 * Doctests now default to the `parser_for_module` of the module that the docstring appears in, allowing modules that set their syntax version via `Base.Experimental.@set_syntax_version` to have their doctests parsed with the correct syntax automatically. Also added support for `DocTestSyntax` metadata and per-block `syntax=` attributes to explicitly specify a syntax version. ([#2874])
+* Added a `show_log` keyword for `Documenter.LaTeX` to print LaTeX compiler logs to stdout when PDF compilation fails, and support for forcing this via `DOCUMENTER_LATEX_SHOW_LOGS` in CI environments. ([#1697])
+* Added support for new features of the Markdown stdlib introduced in Julia 1.14, namely strike through, HTML blocks and inline HTML (this requires Julia 1.14+ and `MarkdownAST` 0.1.3).
 
 ### Fixed
 
@@ -20,6 +52,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * reduced time complexity from O(n^2) to O(n) to improve the initial load time for search ([#2875])
 * Git no longer displays a message about the default branch name when calling `deploydocs()`. ([#2854])
 * Don't escape characters (such as ~) in URLs when writing LaTeX. ([#2210])
+* Tweak the layout of the table of contents in LaTeX / PDF output so that for a document with 8 or more parts, the part number (VIII) does not overlap with the part title. ([#2871])
+
+### Fixed
+
+* During cross-referencing `find_object` correctly locates the `Documenter.Object` associated with `UnionAll` method signatures. ([#2836], [#2889])
+* Fixed rendering of operator docstring bindings such as `Base.:(:)` and `Base.:(==)` in doc headers and indices. ([#2844])
 
 ## Version [v1.16.1] - 2025-11-21
 
@@ -1632,6 +1670,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [v1.15.0]: https://github.com/JuliaDocs/Documenter.jl/releases/tag/v1.15.0
 [v1.16.0]: https://github.com/JuliaDocs/Documenter.jl/releases/tag/v1.16.0
 [v1.16.1]: https://github.com/JuliaDocs/Documenter.jl/releases/tag/v1.16.1
+[v1.17.0]: https://github.com/JuliaDocs/Documenter.jl/releases/tag/v1.17.0
+[v1.18.0]: https://github.com/JuliaDocs/Documenter.jl/releases/tag/v1.18.0
 [#198]: https://github.com/JuliaDocs/Documenter.jl/issues/198
 [#245]: https://github.com/JuliaDocs/Documenter.jl/issues/245
 [#487]: https://github.com/JuliaDocs/Documenter.jl/issues/487
@@ -1644,6 +1684,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#697]: https://github.com/JuliaDocs/Documenter.jl/issues/697
 [#706]: https://github.com/JuliaDocs/Documenter.jl/issues/706
 [#744]: https://github.com/JuliaDocs/Documenter.jl/issues/744
+[#745]: https://github.com/JuliaDocs/Documenter.jl/issues/745
 [#756]: https://github.com/JuliaDocs/Documenter.jl/issues/756
 [#764]: https://github.com/JuliaDocs/Documenter.jl/issues/764
 [#774]: https://github.com/JuliaDocs/Documenter.jl/issues/774
@@ -1921,6 +1962,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#1693]: https://github.com/JuliaDocs/Documenter.jl/issues/1693
 [#1695]: https://github.com/JuliaDocs/Documenter.jl/issues/1695
 [#1696]: https://github.com/JuliaDocs/Documenter.jl/issues/1696
+[#1697]: https://github.com/JuliaDocs/Documenter.jl/issues/1697
 [#1698]: https://github.com/JuliaDocs/Documenter.jl/issues/1698
 [#1699]: https://github.com/JuliaDocs/Documenter.jl/issues/1699
 [#1704]: https://github.com/JuliaDocs/Documenter.jl/issues/1704
@@ -2074,6 +2116,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#2206]: https://github.com/JuliaDocs/Documenter.jl/issues/2206
 [#2210]: https://github.com/JuliaDocs/Documenter.jl/issues/2210
 [#2211]: https://github.com/JuliaDocs/Documenter.jl/issues/2211
+[#2212]: https://github.com/JuliaDocs/Documenter.jl/issues/2212
 [#2213]: https://github.com/JuliaDocs/Documenter.jl/issues/2213
 [#2214]: https://github.com/JuliaDocs/Documenter.jl/issues/2214
 [#2215]: https://github.com/JuliaDocs/Documenter.jl/issues/2215
@@ -2129,6 +2172,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#2382]: https://github.com/JuliaDocs/Documenter.jl/issues/2382
 [#2394]: https://github.com/JuliaDocs/Documenter.jl/issues/2394
 [#2399]: https://github.com/JuliaDocs/Documenter.jl/issues/2399
+[#2403]: https://github.com/JuliaDocs/Documenter.jl/issues/2403
 [#2406]: https://github.com/JuliaDocs/Documenter.jl/issues/2406
 [#2408]: https://github.com/JuliaDocs/Documenter.jl/issues/2408
 [#2410]: https://github.com/JuliaDocs/Documenter.jl/issues/2410
@@ -2199,6 +2243,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#2674]: https://github.com/JuliaDocs/Documenter.jl/issues/2674
 [#2675]: https://github.com/JuliaDocs/Documenter.jl/issues/2675
 [#2676]: https://github.com/JuliaDocs/Documenter.jl/issues/2676
+[#2678]: https://github.com/JuliaDocs/Documenter.jl/issues/2678
 [#2679]: https://github.com/JuliaDocs/Documenter.jl/issues/2679
 [#2682]: https://github.com/JuliaDocs/Documenter.jl/issues/2682
 [#2683]: https://github.com/JuliaDocs/Documenter.jl/issues/2683
@@ -2244,8 +2289,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 [#2816]: https://github.com/JuliaDocs/Documenter.jl/issues/2816
 [#2817]: https://github.com/JuliaDocs/Documenter.jl/issues/2817
 [#2827]: https://github.com/JuliaDocs/Documenter.jl/issues/2827
+[#2836]: https://github.com/JuliaDocs/Documenter.jl/issues/2836
 [#2839]: https://github.com/JuliaDocs/Documenter.jl/issues/2839
 [#2842]: https://github.com/JuliaDocs/Documenter.jl/issues/2842
+[#2843]: https://github.com/JuliaDocs/Documenter.jl/issues/2843
+[#2844]: https://github.com/JuliaDocs/Documenter.jl/issues/2844
+[#2849]: https://github.com/JuliaDocs/Documenter.jl/issues/2849
+[#2854]: https://github.com/JuliaDocs/Documenter.jl/issues/2854
+[#2857]: https://github.com/JuliaDocs/Documenter.jl/issues/2857
+[#2868]: https://github.com/JuliaDocs/Documenter.jl/issues/2868
+[#2871]: https://github.com/JuliaDocs/Documenter.jl/issues/2871
+[#2874]: https://github.com/JuliaDocs/Documenter.jl/issues/2874
+[#2875]: https://github.com/JuliaDocs/Documenter.jl/issues/2875
+[#2880]: https://github.com/JuliaDocs/Documenter.jl/issues/2880
+[#2889]: https://github.com/JuliaDocs/Documenter.jl/issues/2889
+[#2894]: https://github.com/JuliaDocs/Documenter.jl/issues/2894
+[#2905]: https://github.com/JuliaDocs/Documenter.jl/issues/2905
+[#2925]: https://github.com/JuliaDocs/Documenter.jl/issues/2925
+[#2953]: https://github.com/JuliaDocs/Documenter.jl/issues/2953
+[#2956]: https://github.com/JuliaDocs/Documenter.jl/issues/2956
+[#2958]: https://github.com/JuliaDocs/Documenter.jl/issues/2958
+[#2960]: https://github.com/JuliaDocs/Documenter.jl/issues/2960
+[#2961]: https://github.com/JuliaDocs/Documenter.jl/issues/2961
+[#2963]: https://github.com/JuliaDocs/Documenter.jl/issues/2963
+[#2973]: https://github.com/JuliaDocs/Documenter.jl/issues/2973
+[#2976]: https://github.com/JuliaDocs/Documenter.jl/issues/2976
 [JuliaLang/julia#36953]: https://github.com/JuliaLang/julia/issues/36953
 [JuliaLang/julia#38054]: https://github.com/JuliaLang/julia/issues/38054
 [JuliaLang/julia#39841]: https://github.com/JuliaLang/julia/issues/39841

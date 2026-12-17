@@ -6,7 +6,7 @@ using ..HTMLWriter: KaTeX, MathJax, MathJax2, MathJax3
 
 const requirejs_cdn = "https://cdnjs.cloudflare.com/ajax/libs/require.js/2.3.6/require.min.js"
 const lato = "https://cdnjs.cloudflare.com/ajax/libs/lato-font/3.0.0/css/lato-font.min.css"
-const juliamono = "https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.050/juliamono.min.css"
+const juliamono = "https://cdnjs.cloudflare.com/ajax/libs/juliamono/0.63.2/juliamono.min.css"
 const fontawesome_version = "6.4.2"
 const fontawesome_css = [
     "https://cdnjs.cloudflare.com/ajax/libs/font-awesome/$(fontawesome_version)/css/fontawesome.min.css",
@@ -30,9 +30,9 @@ const headroom_jquery = RemoteLibrary(
 # highlight.js
 "Add the highlight.js dependencies and snippet to a [`RequireJS`](@ref) declaration."
 function highlightjs!(r::RequireJS, languages = String[])
-    # NOTE: the CSS themes for hightlightjs are compiled into the Documenter CSS
-    # When updating this dependency, it is also necessary to update the the CSS
-    # files the CSS files in assets/html/scss/highlightjs
+    # NOTE: the CSS themes for highlightjs are compiled into the Documenter CSS
+    # When updating this dependency, it is also necessary to update the CSS
+    # files in assets/html/scss/highlightjs
     hljs_version = "11.8.0"
     push!(
         r,
